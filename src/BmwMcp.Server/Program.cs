@@ -1,4 +1,4 @@
-using BmwMcp.Core;
+﻿using BmwMcp.Core;
 using BmwMcp.Core.Mock;
 using BmwMcp.Ediabas;
 using BmwMcp.Server;
@@ -18,13 +18,9 @@ IDiagBackend backend = cfg.Backend.ToLowerInvariant() switch
     "ediabas" => new EdiabasBackend(cfg.Ediabas),
     var b => throw new ArgumentException($"Unknown backend '{b}' (use mock or ediabas)"),
 };
-if (backend is MockE39Backend)
-{
-    // The mock has fixed jobs for these; real cars need them configured after the first read-only session.
-    cfg.Car.BatteryVoltage ??= new ValueSource { Sgbd = "D_0012", Job = "STATUS_UBATT", Result = "STAT_UBATT_WERT", Scale = 1000 };
-    cfg.Car.EngineRpm ??= new ValueSource { Sgbd = "D_0012", Job = "STATUS_MOTORDREHZAHL", Result = "STAT_MOTORDREHZAHL_WERT" };
-}
-
+// The mock car comes with its own setup; a real car learns it with the setup tools (stored in data/car-settings.json).
+if (backend is MockE39Backend) MockE39Backend.ApplyMockSetup(cfg.Car);
+var carSettings = new CarSettingsStore(cfg); // lays data/car-settings.json over bmw-mcp.json
 var builder = Host.CreateApplicationBuilder(args);
 builder.Logging.ClearProviders();
 builder.Logging.AddConsole(o => o.LogToStandardErrorThreshold = LogLevel.Trace);
@@ -34,10 +30,16 @@ builder.Services.AddSingleton(cfg);
 builder.Services.AddSingleton(backend);
 builder.Services.AddSingleton(new ConfigInfo(configPath));
 builder.Services.AddSingleton<DiagService>();
+builder.Services.AddSingleton(carSettings);
+builder.Services.AddSingleton<JobIndexService>();
+builder.Services.AddSingleton<HealthService>();
+builder.Services.AddSingleton(sp => new CodingService(sp.GetRequiredService<DiagService>(), backend is MockE39Backend ? MockE39Backend.MockFeatures() : null));
 builder.Services
-    .AddMcpServer(o => o.ServerInfo = new() { Name = "bmw-mcp", Version = "0.1.0" })
+    .AddMcpServer(o => o.ServerInfo = new() { Name = "bmw-mcp", Version = "0.2.0" })
     .WithStdioServerTransport()
-    .WithTools<BmwTools>();
+    .WithTools<BmwTools>()
+    .WithTools<BmwSetupTools>()
+    .WithTools<BmwCodingTools>();
 
 var app = builder.Build();
 await app.RunAsync();

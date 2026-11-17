@@ -3,8 +3,17 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $dn = Join-Path $PSScriptRoot 'dotnet.ps1'
 
-& $dn publish (Join-Path $root 'src\BmwMcp.Server\BmwMcp.Server.csproj') -c Release -o (Join-Path $root 'dist\server') --nologo -v q
-if ($LASTEXITCODE) { throw 'server publish failed' }
+$serverExe = Join-Path $root 'dist\server\bmw-mcp.exe'
+$running = Get-Process bmw-mcp -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $serverExe }
+if ($running) {
+    Write-Host "dist\server is in use by a Claude session (bmw-mcp pid $($running.Id -join ', ')): close those sessions, then publish again. Testing the Release build from bin instead." -ForegroundColor Yellow
+    & $dn build (Join-Path $root 'src\BmwMcp.Server\BmwMcp.Server.csproj') -c Release --nologo -v q
+    if ($LASTEXITCODE) { throw 'server build failed' }
+    $serverExe = (Get-ChildItem (Join-Path $root 'src\BmwMcp.Server\bin\Release') -Recurse -Filter bmw-mcp.exe | Select-Object -First 1).FullName
+} else {
+    & $dn publish (Join-Path $root 'src\BmwMcp.Server\BmwMcp.Server.csproj') -c Release -o (Join-Path $root 'dist\server') --nologo -v q
+    if ($LASTEXITCODE) { throw 'server publish failed' }
+}
 & $dn publish (Join-Path $root 'src\BmwMcp.RelayHost\BmwMcp.RelayHost.csproj') -c Release -o (Join-Path $root 'dist\relay') --nologo -v q
 if ($LASTEXITCODE) { throw 'relay publish failed' }
 
@@ -21,9 +30,10 @@ foreach ($t in 'BmwMcp.SelfTest', 'BmwMcp.RelayTest') {
     if ($LASTEXITCODE) { throw "$t build failed" }
 }
 $self = Get-ChildItem (Join-Path $root 'tests\BmwMcp.SelfTest\bin\Release') -Recurse -Filter BmwMcp.SelfTest.exe | Select-Object -First 1
-& $self.FullName (Join-Path $root 'dist\server\bmw-mcp.exe')
+& $self.FullName $serverExe
 if ($LASTEXITCODE) { throw 'self-test failed' }
 $relay = Get-ChildItem (Join-Path $root 'tests\BmwMcp.RelayTest\bin\Release') -Recurse -Filter BmwMcp.RelayTest.exe | Select-Object -First 1
 & $relay.FullName
 if ($LASTEXITCODE) { throw 'relay test failed' }
-Write-Host "dist\server\bmw-mcp.exe, dist\relay\bmw-relay.exe and dist\relay-app\bmw-relay.apk are ready." -ForegroundColor Green
+if ($running) { Write-Host 'Tests passed. dist\relay and dist\relay-app are updated; dist\server is NOT (in use).' -ForegroundColor Yellow }
+else { Write-Host 'Tests passed. dist\server\bmw-mcp.exe, dist\relay\bmw-relay.exe and dist\relay-app\bmw-relay.apk are ready.' -ForegroundColor Green }

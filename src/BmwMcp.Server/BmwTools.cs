@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -41,7 +41,7 @@ public sealed class BmwTools(DiagService diag, ConfigInfo configInfo)
             warnings,
             notImplementedYet = new[]
             {
-                "NCS coding engine (feature by name, recode after swap, compare to factory): needs the NCS Expert data files for E39.",
+                "NCS data layer (factory coding from the vehicle order, full option names): needs the NCS Expert E39 data. Block-level coding (bmw_coding_*) works without it.",
                 "Multi-step flashing procedure (WinKFP-style): only single Flash-class jobs go through the safety gate.",
             },
         });
@@ -217,8 +217,7 @@ public sealed class BmwTools(DiagService diag, ConfigInfo configInfo)
             var until = diag.Modes.EnableAutomatic(p.AutoMinutes ?? 30, p.AutoReason ?? "");
             return J(new { status = "automatic", until, note = "Writes now run without asking until then (flashing still asks). Call bmw_set_confirmed_mode to end early." });
         }
-        var outcome = await diag.ExecuteWriteAsync(p.Plan, $"user (chat): {Trim(userReply, 200)}", ct);
-        return J(new { result = Present(outcome), recheck = await AfterWriteAsync(outcome, ct) });
+        return await WriteFlow.ExecuteAsync(diag, p.Plan, $"user (chat): {Trim(userReply, 200)}", ct);
     }
 
     [McpServerTool(Name = "bmw_request_automatic_mode")]
@@ -298,7 +297,7 @@ public sealed class BmwTools(DiagService diag, ConfigInfo configInfo)
         if (!File.Exists(path))
             File.WriteAllText(path, $"---\ncreated: {DateTime.Now:yyyy-MM-dd}\ntags:\n  - bmw\n  - e39\n  - car-diagnosis\n---\n# {diag.Config.Car.Chassis} Fault Fixes\n\nFixes confirmed on the car, written by bmw-mcp's `bmw_note_fix` tool and read back by its fault scan. One paragraph per fix.\n\n## Confirmed fixes\n");
         var entry = new StringBuilder()
-            .Append($"\n### {DateTime.Now:yyyy-MM-dd} · {Clean(module)} · {Clean(faultCode)} {Clean(faultText)}\n")
+            .Append($"\n### {DateTime.Now:yyyy-MM-dd} Â· {Clean(module)} Â· {Clean(faultCode)} {Clean(faultText)}\n")
             .Append($"- Fault: {Clean(module)} code {Clean(faultCode)}, \"{Clean(faultText)}\"\n")
             .Append($"- Fix: {Clean(fix)}\n")
             .Append($"- Confirmed: {Clean(confirmedBy)}\n");
@@ -315,72 +314,8 @@ public sealed class BmwTools(DiagService diag, ConfigInfo configInfo)
         plan.RecheckSeconds = recheckSeconds;
         if (expected is { } e && plan.Class != e)
             return J(new { status = "refused", error = $"{req.Job} is classified {plan.Class}, not {e}. Use bmw_run_job if this is intended.", cls = plan.Class });
-        if (plan.Blockers.Count > 0)
-            return J(new { status = "blocked", blockers = plan.Blockers, cls = plan.Class, plan = plan.Describe() });
-
-        string approvedBy;
-        if (!plan.NeedsApproval) approvedBy = "automatic-mode";
-        else
-        {
-            var msg = $"BMW write on the car - approve?\n{plan.Describe()}";
-            switch (await Approval.AskAsync(server, diag.Config.Safety, msg, ct))
-            {
-                case Approval.Answer.Approved: approvedBy = "user (elicitation)"; break;
-                case Approval.Answer.Declined: return J(new { status = "declined", note = "The user declined this write." });
-                default:
-                    var p = diag.Modes.AddPending(plan);
-                    return J(new
-                    {
-                        status = "confirmation_required", token = p.Token, expires = p.Expires, cls = plan.Class, askUser = msg,
-                        then = "Show askUser to the user. Only if they approve, call bmw_confirm with the token and their words.",
-                    });
-            }
-        }
-
-        var outcome = await diag.ExecuteWriteAsync(plan, approvedBy, ct);
-        return J(new { result = Present(outcome), recheck = await AfterWriteAsync(outcome, ct) });
+        return await WriteFlow.RunAsync(diag, server, plan, ct);
     }
-
-    /// <summary>Runs after every write, whichever way it was approved.</summary>
-    private Task<object?> AfterWriteAsync(WriteOutcome outcome, CancellationToken ct) =>
-        outcome.Success && outcome.Plan.Class == JobClass.ClearFaults && outcome.Plan.RecheckSeconds > 0
-            ? RecheckAsync(outcome, outcome.Plan.RecheckSeconds, ct)
-            : Task.FromResult<object?>(null);
-
-    private async Task<object?> RecheckAsync(WriteOutcome outcome, int seconds, CancellationToken ct)
-    {
-        var backup = outcome.BackupId is { } id ? diag.Backups.Get(id) : null;
-        var beforeRead = backup?.Reads.FirstOrDefault(r => r.Job.Equals(diag.Config.Car.FaultReadJob, StringComparison.OrdinalIgnoreCase));
-        var before = beforeRead is null ? [] : FaultScanner.ExtractFaults(new JobResult { Request = outcome.Plan.Request, Ok = true, Sets = beforeRead.Sets });
-        await Task.Delay(TimeSpan.FromSeconds(seconds), ct);
-        var now = await diag.ReadAsync(new JobRequest(outcome.Plan.Request.Sgbd, diag.Config.Car.FaultReadJob), ct);
-        if (!now.JobStatusOk) return new { error = now.ErrorCode, now.Error };
-        var after = FaultScanner.ExtractFaults(now);
-        return new
-        {
-            waitedSeconds = seconds,
-            cameBack = after.Where(a => before.Any(b => b.Code == a.Code)),
-            stayedAway = before.Where(b => after.All(a => a.Code != b.Code)),
-            newFaults = after.Where(a => before.All(b => b.Code != a.Code)),
-            note = "Faults that stayed away may still need driving conditions to reappear.",
-        };
-    }
-
-    private static object Present(WriteOutcome o) => new
-    {
-        status = o.Success ? "done" : "failed",
-        cls = o.Plan.Class,
-        job = o.Plan.Request.ToString(),
-        o.ApprovedBy,
-        o.Problem,
-        o.BackupId,
-        writeStatus = o.Write?.JobStatus,
-        writeError = o.Write?.ErrorCode,
-        o.Verify,
-        o.Changes,
-        checks = o.Plan.CheckResults,
-        voltageMv = o.Plan.BatteryMv,
-    };
 
     private IEnumerable<ModuleInfo> ResolveModules(string? module)
     {

@@ -46,6 +46,7 @@ public sealed class BmwConfig
         if (!Path.IsPathRooted(cfg.DataDir)) cfg.DataDir = Path.GetFullPath(Path.Combine(baseDir, cfg.DataDir));
         if (cfg.Ediabas.TracePath is { } tp && !Path.IsPathRooted(tp)) cfg.Ediabas.TracePath = Path.GetFullPath(Path.Combine(baseDir, tp));
         if (cfg.Car.Modules.Count == 0) cfg.Car.Modules = CarSettings.DefaultE39Modules();
+        cfg.Car.Coding = new Dictionary<string, CodingSpec>(cfg.Car.Coding, StringComparer.OrdinalIgnoreCase);
         return cfg;
     }
 }
@@ -71,6 +72,13 @@ public sealed class CarSettings
     public ValueSource? BatteryVoltage { get; set; }
     /// <summary>Where the server reads engine speed from. Flashing requires 0 rpm.</summary>
     public ValueSource? EngineRpm { get; set; }
+
+    /// <summary>Health check values (set up per car with bmw_health_add).</summary>
+    public List<HealthCheck> Health { get; set; } = [];
+    /// <summary>Extra profile values such as VIN, factory option list, mileage (set up with bmw_profile_add).</summary>
+    public List<ValueRead> ProfileReads { get; set; } = [];
+    /// <summary>Coding read/write jobs per module name (set up with bmw_coding_setup).</summary>
+    public Dictionary<string, CodingSpec> Coding { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     public string IdentJob { get; set; } = "IDENT";
     public string FaultReadJob { get; set; } = "FS_LESEN";

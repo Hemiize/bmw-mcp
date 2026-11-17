@@ -9,8 +9,33 @@ namespace BmwMcp.Ediabas;
 /// With ComPort=DEEPOBDWIFI:ip:port the telegrams go to the phone relay; with COMx to a cable on this PC.
 /// Not thread-safe on its own: DiagService serialises all calls.
 /// </summary>
-public sealed class EdiabasBackend : IDiagBackend
+public sealed class EdiabasBackend : IDiagBackend, IJobMetadataSource
 {
+    // ------------------------------------------------------------ offline metadata (no car needed)
+
+    public IEnumerable<string> ListSgbds() =>
+        Directory.Exists(_s.EcuPath)
+            ? Directory.EnumerateFiles(_s.EcuPath, "*.prg").Select(Path.GetFileNameWithoutExtension).OfType<string>().OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+            : [];
+
+    /// <summary>Reads job descriptions from a .prg file with EDIABAS's meta jobs; never opens the interface.</summary>
+    public SgbdMeta? ReadMeta(string sgbd)
+    {
+        using var ed = new EdiabasNet { NoInitForVJobs = true }; // don't run INITIALISIERUNG (it talks to the interface)
+        ed.EdInterfaceClass = new EdInterfaceObd { ComPort = "COM_NONE_OFFLINE" };
+        ed.SetConfigProperty("EcuPath", _s.EcuPath);
+        ed.ResolveSgbdFile(sgbd);
+        List<Dictionary<string, object?>> Run(string job, string args)
+        {
+            ed.ArgString = args;
+            ed.ArgBinaryStd = null;
+            ed.ResultsRequests = "";
+            ed.ExecuteJob(job);
+            return Convert(ed.ResultSets);
+        }
+        return JobIndex.FromMetaJobs(sgbd, Run);
+    }
+
     private readonly EdiabasSettings _s;
     private EdiabasNet? _ed;
     private EdInterfaceObd? _obd;

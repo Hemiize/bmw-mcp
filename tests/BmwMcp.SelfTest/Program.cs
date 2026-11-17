@@ -128,6 +128,96 @@ Console.WriteLine("== Modes and flashing");
     Check(d.Modes.Mode == WriteMode.Confirmed, "back to confirmed mode");
 }
 
+BmwConfig MockCfg()
+{
+    var c = NewCfg();
+    c.DataDir = Path.Combine(tmp, "d-" + Guid.NewGuid().ToString("N")[..6]);
+    MockE39Backend.ApplyMockSetup(c.Car);
+    return c;
+}
+
+Console.WriteLine("== Job finder");
+{
+    var d = new DiagService(MockCfg(), new MockE39Backend());
+    var idx = new JobIndexService(d).Get();
+    Check(idx.Sgbds.Count == 10 && idx.JobCount > 40, $"index built offline: {idx.Sgbds.Count} SGBDs, {idx.JobCount} jobs");
+    string Top(string q, string? sgbd = null) => idx.Search(q, sgbd, max: 1).FirstOrDefault() is { } h ? $"{h.Sgbd}.{h.Job}" : "none";
+    Check(Top("battery voltage") == "MS43DS0.STATUS_UBATT", $"'battery voltage' -> {Top("battery voltage")}");
+    Check(Top("coolant temperature") == "MS43DS0.STATUS_KUEHLMITTELTEMPERATUR", $"'coolant temperature' -> {Top("coolant temperature")}");
+    Check(Top("mileage") == "IKE_E39.STATUS_KM", $"'mileage' -> {Top("mileage")}");
+    Check(Top("vin") == "IKE_E39.FGNR_LESEN", $"'vin' -> {Top("vin")}");
+    Check(Top("coding read", "LCM_II") == "LCM_II.C_S_LESEN", $"'coding read' in LCM_II -> {Top("coding read", "LCM_II")}");
+    Check(Top("Kühlmittel") == "MS43DS0.STATUS_KUEHLMITTELTEMPERATUR", "German with umlaut ('Kühlmittel') finds the same job");
+    Check(idx.Search("fuel pump", classFilter: JobClass.Actuator).FirstOrDefault()?.Job == "STEUERN_EKP", "'fuel pump' actuators -> STEUERN_EKP");
+}
+
+Console.WriteLine("== Car profile and health check");
+{
+    var cfg = MockCfg();
+    var d = new DiagService(cfg, new MockE39Backend());
+    var h = new HealthService(d);
+    var (p, changes, problems) = await h.ReadProfileAsync(default);
+    Check(p.Modules.Count(m => m.Present) == 10 && p.Values["VIN"]?.ToString() == "WBADM00000MOCK0001" && problems.Count == 0, $"profile: 10 modules, VIN {p.Values["VIN"]}, mileage {p.Values["Mileage (km)"]}");
+    var (_, changes2, _) = await h.ReadProfileAsync(default);
+    Check(changes.Count == 0 && changes2.Count == 0, "second profile read: no changes reported");
+    var rep = await h.CheckAsync(includeFaults: true, default);
+    Check(rep.EngineState == "EngineOff" && rep.Checks.Single(c => c.Name.StartsWith("Battery")).Rating == "ok", "health: engine off, battery 12.6 V ok");
+    Check(rep.Checks.Single(c => c.Name.StartsWith("Charging")).Rating == "skipped", "charging voltage skipped while engine is off");
+    Check(rep.FaultSummary.Count == 4, $"fault summary covers the 4 modules with faults ({rep.FaultSummary.Count})");
+    Environment.SetEnvironmentVariable("BMWMCP_MOCK_UBATT", "11.8");
+    var low = await h.CheckAsync(false, default);
+    Check(low.Checks.Single(c => c.Name.StartsWith("Battery")).Rating == "low", "battery 11.8 V rated low");
+    Environment.SetEnvironmentVariable("BMWMCP_MOCK_UBATT", null);
+    var store = new CarSettingsStore(cfg);
+    store.Update(o => o.Health = []);
+    var empty = await h.CheckAsync(false, default);
+    Check(empty.Checks.Count == 0 && File.Exists(Path.Combine(cfg.DataDir, "car-settings.json")), "car settings overlay saved and applied");
+}
+
+Console.WriteLine("== Coding");
+{
+    var cfg = MockCfg();
+    var d = new DiagService(cfg, new MockE39Backend());
+    var coding = new CodingService(d, MockE39Backend.MockFeatures());
+    var base0 = await coding.ReadAsync("IKE", null, default);
+    Check(base0.Baseline && base0.Hex == "0102A0FF0010", $"first IKE read is the baseline ({base0.Hex})");
+    var dec = coding.Decode(base0);
+    Check(dec.Single(x => x.Id == "ike_beltchime").Value == "off" && dec.Single(x => x.Id == "ike_tempunit").Value == "celsius", "decode: belt chime off, temperature in celsius");
+    var f = coding.FindFeature("IKE", "belt chime")!;
+    var plan = await coding.PlanWriteAsync("IKE", base0.Bytes(), CodingService.Apply(f, base0.Bytes(), "on"), "test", default);
+    Check(plan.Class == JobClass.Coding && plan.Preview!.Contains("byte 5: 10 -> 11") && plan.Blockers.Count == 0, "plan shows exactly the changed byte: " + plan.Preview!.Split('\n')[1]);
+    var o = await d.ExecuteWriteAsync(plan, "selftest");
+    var after = await plan.AfterWrite!(o, default);
+    Check(o.Success && JsonSerializer.Serialize(after).Contains("exact match"), "coding written and verified byte for byte");
+    var now = await coding.ReadAsync("IKE", null, default);
+    Check(CodingService.CurrentValue(f, now.Bytes()) == "on", "belt chime now on");
+    var cmp = coding.Compare(coding.Baseline("IKE")!, now);
+    Check(cmp.Count == 1 && cmp[0].Byte == 5 && cmp[0].Feature == f.Name, "compare with baseline names the changed feature");
+
+    Environment.SetEnvironmentVariable("BMWMCP_MOCK_CODING_GLITCH", "1");
+    var lcm0 = await coding.ReadAsync("LCM", null, default);
+    var drl = coding.FindFeature("LCM", "drl")!;
+    var p2 = await coding.PlanWriteAsync("LCM", lcm0.Bytes(), CodingService.Apply(drl, lcm0.Bytes(), "off"), "test", default);
+    var o2 = await d.ExecuteWriteAsync(p2, "selftest");
+    var rb = JsonSerializer.Serialize(await p2.AfterWrite!(o2, default));
+    Environment.SetEnvironmentVariable("BMWMCP_MOCK_CODING_GLITCH", null);
+    var lcm1 = await coding.ReadAsync("LCM", null, default);
+    Check(rb.Contains("MISMATCH") && rb.Contains("original coding restored") && lcm1.Hex == lcm0.Hex, "glitched write detected and original LCM coding restored automatically");
+
+    var gm0 = await coding.ReadAsync("GM", "before", default);
+    var bytes = gm0.Bytes(); bytes[4] ^= 0x04;
+    var p3 = await coding.PlanWriteAsync("GM", gm0.Bytes(), bytes, "experiment", default);
+    var o3 = await d.ExecuteWriteAsync(p3, "selftest");
+    await p3.AfterWrite!(o3, default);
+    var gm1 = await coding.ReadAsync("GM", "after", default);
+    var learned = coding.Learn("Test option", "from a diff", gm0, gm1, "off", "on", "low");
+    Check(learned.Fields.Count == 1 && learned.Fields[0] == new CodingField(4, 0x04) && coding.FindFeature("GM", "test option") is { Verified: false }, "feature learned from a diff (byte 4, mask 04), unverified");
+
+    var (okClone, why) = coding.CheckClone(base0, now);
+    var other = new CodingSnapshot { Id = "x", Module = "IKE", Sgbd = "D_0080", Variant = "IKE_E46", CodingIndex = "05", Hex = now.Hex };
+    Check(okClone && !coding.CheckClone(other, now).Ok, $"clone allowed for same variant/index ({why}), refused for another variant");
+}
+
 // ------------------------------------------------------------------ MCP over stdio
 var exe = args.FirstOrDefault();
 if (exe is not null)
@@ -158,7 +248,8 @@ if (exe is not null)
     {
         var r = await Rpc("tools/call", new { name = tool, arguments = a });
         var text = r?["result"]?["content"]?[0]?["text"]?.GetValue<string>();
-        return text is null ? r : JsonNode.Parse(text);
+        if (text is null) return r;
+        try { return JsonNode.Parse(text); } catch (JsonException) { return JsonValue.Create("NON-JSON: " + text); }
     }
 
     var init = await Rpc("initialize", new { protocolVersion = "2025-06-18", capabilities = new { }, clientInfo = new { name = "selftest", version = "1" } });
@@ -176,7 +267,7 @@ if (exe is not null)
     var token = clr?["token"]?.GetValue<string>() ?? "";
     var conf = await Call("bmw_confirm", new { token, userReply = "yes, clear ABS" });
     Check(conf?["result"]?["status"]?.GetValue<string>() == "done", "bmw_confirm runs the write: " + conf?["result"]?.ToJsonString());
-    Check(conf?["recheck"]?["cameBack"]?.AsArray().Count == 1, "recheck runs after a token-approved clear: persistent ABS fault came back: " + conf?["recheck"]?.ToJsonString());
+    Check(conf?["after"]?["cameBack"]?.AsArray().Count == 1, "recheck runs after a token-approved clear: persistent ABS fault came back: " + conf?["after"]?.ToJsonString());
     var reuse = await Call("bmw_confirm", new { token, userReply = "again" });
     Check(reuse?["status"]?.GetValue<string>() == "error", "token cannot be used twice");
     var rj = await Call("bmw_run_job", new { sgbd = "DME", job = "STATUS_UBATT" });
@@ -185,6 +276,26 @@ if (exe is not null)
     Check(note?["status"]?.GetValue<string>() == "saved", "bmw_note_fix writes the vault note");
     var scan2 = await Call("bmw_fault_scan", new { modules = "DME" });
     Check(scan2?["vaultConfirmedFixes"]?.AsArray().Count == 1, "fault scan returns the matching confirmed fix");
+    var fj = await Call("bmw_find_job", new { query = "battery voltage" });
+    Check(fj?["hits"]?[0]?["job"]?.GetValue<string>() == "STATUS_UBATT", "bmw_find_job 'battery voltage' -> STATUS_UBATT");
+    var prof = await Call("bmw_profile_read", new { });
+    Check(prof?["modulesFitted"]?.GetValue<int>() == 10, "bmw_profile_read: 10 modules");
+    var fjm = await Call("bmw_find_job", new { query = "coding read", module = "IKE" });
+    Check(fjm?["searchedIn"]?.GetValue<string>() == "IKE_E39" && fjm?["hits"]?[0]?["job"]?.GetValue<string>() == "C_S_LESEN", "bmw_find_job with module searches that module's variant");
+    var hc = await Call("bmw_health_check", new { includeFaults = false });
+    Check(hc?["ok"]?.GetValue<int>() == 2 && hc?["engineState"]?.GetValue<string>() == "EngineOff", "bmw_health_check: 2 ok, engine off");
+    var hs = await Call("bmw_health_suggest", new { });
+    Check(hs?["suggestions"]?[0]?["candidates"]?[0]?["job"]?.GetValue<string>() == "STATUS_UBATT", "bmw_health_suggest proposes STATUS_UBATT for battery voltage");
+    var vs = await Call("bmw_set_value_source", new { kind = "batteryVoltage", sgbd = "UTILITY", job = "STATUS_UBATT", result = "STAT_UBATT_WERT", scale = 1000 });
+    Check(vs?["error"]?.GetValue<string>()?.Contains("interface") == true, "voltage source on UTILITY (interface pin 16) refused");
+    var cr = await Call("bmw_coding_read", new { module = "IKE" });
+    Check(cr?["isBaseline"]?.GetValue<bool>() == true && cr?["features"]?.AsArray().Count == 2, "bmw_coding_read: baseline snapshot with 2 decoded features");
+    var cs = await Call("bmw_coding_set", new { module = "IKE", feature = "seatbelt chime", value = "on" });
+    Check(cs?["status"]?.GetValue<string>() == "confirmation_required" && cs?["askUser"]?.GetValue<string>()?.Contains("byte 5: 10 -> 11") == true, "bmw_coding_set asks with the exact bit change: " + cs?.ToJsonString());
+    var cc = await Call("bmw_confirm", new { token = cs?["token"]?.GetValue<string>(), userReply = "yes, belt chime on" });
+    Check(cc?["result"]?["status"]?.GetValue<string>() == "done" && cc?["after"]?["codingVerify"]?.GetValue<string>()?.StartsWith("exact match") == true, "token-approved coding write verified byte for byte");
+    var cmpT = await Call("bmw_coding_compare", new { module = "IKE" });
+    Check(cmpT?["changes"]?.AsArray().Count == 1, "bmw_coding_compare: one change since baseline");
     proc.StandardInput.Close();
     if (!proc.WaitForExit(10000)) proc.Kill();
     lock (stderr) if (failed > 0) Console.WriteLine("server stderr:\n" + stderr);

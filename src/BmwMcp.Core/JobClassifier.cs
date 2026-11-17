@@ -14,7 +14,7 @@ public sealed class JobClassifier
     private static readonly (string Pattern, JobClass Class)[] BuiltIn =
     [
         // Unambiguous reads first, so e.g. STATUS_ADAPTION_LESEN is not caught by *ADAPTION*.
-        ("STATUS_*", JobClass.Read), ("*_LESEN", JobClass.Read), ("*_LESEN_*", JobClass.Read), ("LESEN_*", JobClass.Read),
+        ("STATUS_*", JobClass.Read), ("*_LESEN", JobClass.Read), ("*_LESEN_*", JobClass.Read), ("LESEN_*", JobClass.Read), ("LESE_*", JobClass.Read),
         ("IDENT*", JobClass.Read),
 
         // Flashing / programming

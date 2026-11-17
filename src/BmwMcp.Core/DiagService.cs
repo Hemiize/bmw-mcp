@@ -293,11 +293,17 @@ public sealed class WritePlan
     public List<string> CheckResults { get; } = [];
     /// <summary>ClearFaults only: wait this long after clearing and re-read, to show which faults come back. Kept in the plan so it survives the token path.</summary>
     public int RecheckSeconds { get; set; }
+    /// <summary>Extra step after a successful write (e.g. strict coding verify with rollback). Kept in the plan so it survives the token path.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Func<WriteOutcome, CancellationToken, Task<object?>>? AfterWrite { get; set; }
+    /// <summary>Human-readable preview shown in the approval question (e.g. which coding bits change).</summary>
+    public string? Preview { get; set; }
 
     public string Describe() =>
         $"{Class} write: {Request.Sgbd}.{Request.Job}" + (string.IsNullOrEmpty(Request.Args) ? "" : $" args \"{Request.Args}\"") +
         $"\nBackup first: {string.Join(", ", BackupJobs.Select(b => b.Job))}" +
         (VerifyJob is null ? "" : $"\nVerify with: {VerifyJob.Job}") +
+        (Preview is null ? "" : $"\n{Preview}") +
         (CheckResults.Count == 0 ? "" : $"\nChecks: {string.Join("; ", CheckResults)}");
 }
 
