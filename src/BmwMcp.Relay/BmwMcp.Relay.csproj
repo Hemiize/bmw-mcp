@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Deep OBD adapter emulator. Plain net10.0 so the Android relay app can use it unchanged. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>BmwMcp.Relay</RootNamespace>
+  </PropertyGroup>
+</Project>

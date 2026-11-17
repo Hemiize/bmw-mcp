@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>26</SupportedOSPlatformVersion>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>BmwMcp.RelayApp</RootNamespace>
+    <ApplicationId>com.bmwmcp.relay</ApplicationId>
+    <ApplicationTitle>BMW Relay</ApplicationTitle>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
+    <!-- OnePlus 8T is arm64; one ABI keeps the APK and the build small. -->
+    <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <AndroidSdkDirectory>C:\Claude\tools\android\sdk</AndroidSdkDirectory>
+    <JavaSdkDirectory>C:\Claude\tools\android\jdk-21</JavaSdkDirectory>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\BmwMcp.Relay\BmwMcp.Relay.csproj" />
+  </ItemGroup>
+</Project>

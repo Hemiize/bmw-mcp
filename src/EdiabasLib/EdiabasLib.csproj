@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Builds EdiabasLib (https://github.com/uholeschak/ediabaslib, GPL-3.0) from the sparse
+    checkout in vendor/ for a single Windows .NET 10 target. Run scripts/fetch-ediabaslib.ps1 first.
+    Bluetooth/Android code is left out: this project only needs the OBD (Deep OBD Wi-Fi / FTDI COM) path.
+  -->
+  <PropertyGroup>
+    <TargetFramework>$(WinTfm)</TargetFramework>
+    <AssemblyName>EdiabasLib</AssemblyName>
+    <RootNamespace>EdiabasLib</RootNamespace>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <NoWarn>$(NoWarn);CS0618;CS0162;CS0168;CS0219;CS0414;CS0649;CS0169;CA1416;SYSLIB0014;SYSLIB0051;SYSLIB0050</NoWarn>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(EdiabasLibSrc)*.cs" />
+    <Compile Remove="$(EdiabasLibSrc)*Android.cs" />
+    <Compile Remove="$(EdiabasLibSrc)BtLeGattSpp.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+    <PackageReference Include="System.IO.Ports" Version="11.0.0" />
+  </ItemGroup>
+</Project>

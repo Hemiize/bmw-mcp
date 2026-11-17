@@ -1,0 +1,29 @@
+# Builds release versions of the MCP server and the PC relay host into dist\, then runs both test suites.
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$dn = Join-Path $PSScriptRoot 'dotnet.ps1'
+
+& $dn publish (Join-Path $root 'src\BmwMcp.Server\BmwMcp.Server.csproj') -c Release -o (Join-Path $root 'dist\server') --nologo -v q
+if ($LASTEXITCODE) { throw 'server publish failed' }
+& $dn publish (Join-Path $root 'src\BmwMcp.RelayHost\BmwMcp.RelayHost.csproj') -c Release -o (Join-Path $root 'dist\relay') --nologo -v q
+if ($LASTEXITCODE) { throw 'relay publish failed' }
+
+# Android relay app (needs scripts\setup-android.ps1 and the .NET android workload)
+if (Test-Path 'C:\Claude\tools\android\sdk\platforms\android-36') {
+    & $dn build (Join-Path $root 'src\BmwMcp.RelayApp\BmwMcp.RelayApp.csproj') -c Release --nologo -v q
+    if ($LASTEXITCODE) { throw 'relay app build failed' }
+    New-Item -ItemType Directory -Force (Join-Path $root 'dist\relay-app') | Out-Null
+    Copy-Item (Join-Path $root 'src\BmwMcp.RelayApp\bin\Release\net10.0-android\com.bmwmcp.relay-Signed.apk') (Join-Path $root 'dist\relay-app\bmw-relay.apk') -Force
+} else { Write-Host 'Android SDK not installed: skipping the relay app.' -ForegroundColor Yellow }
+
+foreach ($t in 'BmwMcp.SelfTest', 'BmwMcp.RelayTest') {
+    & $dn build (Join-Path $root "tests\$t\$t.csproj") -c Release --nologo -v q
+    if ($LASTEXITCODE) { throw "$t build failed" }
+}
+$self = Get-ChildItem (Join-Path $root 'tests\BmwMcp.SelfTest\bin\Release') -Recurse -Filter BmwMcp.SelfTest.exe | Select-Object -First 1
+& $self.FullName (Join-Path $root 'dist\server\bmw-mcp.exe')
+if ($LASTEXITCODE) { throw 'self-test failed' }
+$relay = Get-ChildItem (Join-Path $root 'tests\BmwMcp.RelayTest\bin\Release') -Recurse -Filter BmwMcp.RelayTest.exe | Select-Object -First 1
+& $relay.FullName
+if ($LASTEXITCODE) { throw 'relay test failed' }
+Write-Host "dist\server\bmw-mcp.exe, dist\relay\bmw-relay.exe and dist\relay-app\bmw-relay.apk are ready." -ForegroundColor Green

@@ -1,0 +1,15 @@
+# Installs dist\relay-app\bmw-relay.apk on the phone with adb (USB debugging or Wireless debugging enabled).
+# The K+DCAN cable needs the phone's only USB-C port, so for logs while the cable is attached use Wireless debugging:
+#   adb pair <ip>:<pair-port>   then   adb connect <ip>:<port>
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$adb = 'C:\Claude\tools\android\sdk\platform-tools\adb.exe'
+$apk = Join-Path $root 'dist\relay-app\bmw-relay.apk'
+if (-not (Test-Path $apk)) { throw "Build first: scripts\publish.ps1 ($apk missing)" }
+& $adb devices -l
+$serial = $args | Select-Object -First 1
+$target = if ($serial) { @('-s', $serial) } else { @() }
+& $adb @target install -r $apk
+if ($LASTEXITCODE) { throw 'adb install failed' }
+& $adb @target shell monkey -p com.bmwmcp.relay -c android.intent.category.LAUNCHER 1 | Out-Null
+Write-Host 'Installed and started BMW Relay. Log: adb logcat -s BmwRelay' -ForegroundColor Green

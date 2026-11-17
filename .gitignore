@@ -1,0 +1,22 @@
+# Third-party source fetched by scripts/fetch-ediabaslib.ps1
+vendor/
+
+# BMW proprietary data - never commit
+bmw-data/
+*.prg
+*.PRG
+*.grp
+*.GRP
+
+# Runtime data
+data/
+dist/
+backups/
+logs/
+traces/
+
+# Build output
+bin/
+obj/
+*.user
+.vs/

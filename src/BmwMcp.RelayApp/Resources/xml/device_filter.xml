@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FTDI FT232R (K+DCAN cables) and FT230X. Decimal IDs: 0x0403 = 1027, 0x6001 = 24577, 0x6015 = 24597. -->
+<resources>
+  <usb-device vendor-id="1027" product-id="24577" />
+  <usb-device vendor-id="1027" product-id="24597" />
+</resources>

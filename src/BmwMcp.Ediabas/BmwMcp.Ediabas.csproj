@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>$(WinTfm)</TargetFramework>
+    <RootNamespace>BmwMcp.Ediabas</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\BmwMcp.Core\BmwMcp.Core.csproj" />
+    <ProjectReference Include="..\EdiabasLib\EdiabasLib.csproj" />
+  </ItemGroup>
+</Project>
