@@ -1,4 +1,4 @@
-﻿using System.Threading.Channels;
+using System.Threading.Channels;
 
 namespace BmwMcp.Relay;
 
@@ -235,7 +235,7 @@ public sealed class DeepObdAdapter(Stream pc, KLine line, AdapterOptions? option
         }
         if (!auto) line.Configure(baud, parity);
         else line.Configure(9600, UartParity.None);
-        line.SendPulse(p.AsSpan(2, nbytes), nbits, width);
+        line.SendPulse(p.AsSpan(2, nbytes), nbits, width, ct);
         if (!auto)
         {
             Forward(new TelegramAssembler(TelegramAssembler.Mode.Raw), ct);
@@ -298,6 +298,8 @@ public sealed class DeepObdAdapter(Stream pc, KLine line, AdapterOptions? option
                 if (Environment.TickCount64 - idleSince > 60_000) break;
             }
         }
-        if (asm.Tick() is { } rest) ToPc(rest);
+        // A partial telegram left when the PC's next frame arrives: the PC has moved on and would read it as the start
+        // of the next answer, so drop it.
+        if (asm.Tick() is { } rest) _opt.Log?.Invoke($"dropped {rest.Length} late byte(s): {Convert.ToHexString(rest)}");
     }
 }

@@ -101,13 +101,21 @@ public sealed class EdiabasBackend : IDiagBackend, IJobMetadataSource
         try
         {
             var ed = Ensure();
-            ed.ResolveSgbdFile(req.Sgbd);
+            string? note = null;
+            try { ed.ResolveSgbdFile(req.Sgbd); }
+            catch (Exception ex) when (ex.Message.Contains("No variant found", StringComparison.OrdinalIgnoreCase)
+                                       && _s.VariantFallback.TryGetValue(req.Sgbd, out var fallback))
+            {
+                // The module answered, but its ident is not in the group file's tables: use the variant confirmed for this car.
+                ed.ResolveSgbdFile(fallback);
+                note = $"{req.Sgbd} found no variant for this module's ident; used the configured fallback {fallback}.";
+            }
             ed.ArgString = req.Args ?? "";
             ed.ArgBinaryStd = null;
             ed.ResultsRequests = req.Results ?? "";
             ed.ExecuteJob(req.Job);
             var sets = Convert(ed.ResultSets);
-            return new JobResult { Request = req, Ok = true, Variant = ed.SgbdFileName is { } f ? Path.GetFileNameWithoutExtension(f) : null, Sets = sets, DurationMs = sw.ElapsedMilliseconds };
+            return new JobResult { Request = req, Ok = true, Variant = ed.SgbdFileName is { } f ? Path.GetFileNameWithoutExtension(f) : null, Note = note, Sets = sets, DurationMs = sw.ElapsedMilliseconds };
         }
         catch (EdiabasNet.EdiabasNetException ex)
         {

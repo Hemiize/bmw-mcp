@@ -48,7 +48,7 @@ The phone does every timing-critical K-line step itself: echo removal, fast init
 | MCP server: identify, fault memory, fault scan, live logging, generic jobs, actuator tests, resets | ✅ done, tested against the simulated E39 |
 | Safety gate: confirmed/automatic modes, link check, voltage check, backup, verify, audit log | ✅ done, tested |
 | Deep OBD adapter emulator (relay core) + PC host `bmw-relay` | ✅ done, tested end to end with EdiabasLib's own client |
-| Android relay app: own FT232R USB driver, foreground service, status screen | 🟡 tested on a OnePlus 8T in simulated-car mode over Wi-Fi (100/100 DS2 telegrams, median 62 ms); **not yet with the real cable** |
+| Android relay app: own USB serial drivers (FTDI, CH340/CH341, CP210x, PL2303, CDC-ACM), foreground service, unplug/replug handling, status screen | 🟡 tested on a OnePlus 8T (Android 17) in simulated-car mode over Wi-Fi, screen on and off (100/100 DS2 telegrams, median 61 ms); **not yet with a real cable**. Only the FTDI path has been exercised; the other chip drivers follow usb-serial-for-android but are untested on hardware |
 | Job finder: offline index of every SGBD job, English/German search | ✅ done (1,266 jobs of 32 generic .prg files in 0.24 s) |
 | Car profile (modules, versions, VIN, mileage, swapped modules) and health check | ✅ done on the mock; the real car is set up once with the setup tools |
 | Coding at block level: decode, set feature by name, byte-exact verify with auto-rollback, compare, learn from diff, clone | ✅ done on the mock, incl. rollback after a glitched write |
@@ -62,7 +62,7 @@ BMW's software and data are proprietary and are **not** part of this repository.
 
 - **SGBD files** for your car (.prg and the group files .grp, e.g. `D_0012.grp`) from BMW Standard Tools, in `C:\EDIABAS\Ecu`.
 - **NCS Expert chassis data** (e.g. `C:\NCSEXPER\DATEN\E39`), later, for the coding engine.
-- A **K+DCAN cable** (FTDI) and, for an early E39, a 20-pin → OBD adapter with OBD pin 8 wired.
+- A **K+DCAN cable** (FTDI genuine or clone; CH340, CP210x and PL2303 cables are supported but untested) and, for an early E39, a 20-pin → OBD adapter with OBD pin 8 wired.
 - Windows with the **.NET 10 SDK**. The phone relay needs an Android phone with USB-OTG (Android 8+).
 
 Nothing in `vendor/`, `bmw-data/` or the BMW folders is committed (see `.gitignore`).
@@ -92,6 +92,7 @@ The default backend is `"mock"`: a simulated E39 that needs no car and no BMW fi
 
 - Through the phone relay: `"backend": "ediabas"` and `"comPort": "DEEPOBDWIFI:<phone-ip>:35000"`.
 - Cable on this PC: `"comPort": "COM4"` (set the FTDI latency timer to 1 ms).
+- `ediabas.variantFallback`: group file → variant, used when a group file finds no variant for a module that does answer (some early E39 DMEs are only matched by one hardware number), e.g. `{ "D_0012": "MS410DS3" }`. Only for variants confirmed on your car.
 - `vaultCarNote`: a Markdown file (an Obsidian note works well) where confirmed fixes are kept. `bmw_fault_scan` reads it, `bmw_note_fix` appends to it.
 
 PC relay host for bench tests: `dist\relay\bmw-relay.exe --sim` (simulated E39) or `--com COM4 --bind 0.0.0.0`.
@@ -181,7 +182,7 @@ flowchart LR
 ## Tests
 
 - `tests/BmwMcp.SelfTest`: safety pipeline, job finder, profile, health check and coding against the simulated E39, and a full MCP session over stdio (89 checks).
-- `tests/BmwMcp.RelayTest`: adapter protocol test vectors, DS2, KWP2000 with fast init and response-pending, 5-baud init with the local W4 reply, EdiabasLib's DEEPOBDWIFI client through the relay, and the FT232R register encodings of the phone's USB driver (32 checks).
+- `tests/BmwMcp.RelayTest`: adapter protocol test vectors, DS2, KWP2000 with fast init and response-pending, 5-baud init with the local W4 reply, EdiabasLib's DEEPOBDWIFI client through the relay, the FT232R register encodings of the phone's USB driver, DTR handling and echo alignment (35 checks).
 
 `scripts\publish.ps1` runs both.
 
@@ -194,7 +195,7 @@ flowchart LR
 | `src/BmwMcp.Server` | MCP server (`bmw-mcp.exe`, stdio) |
 | `src/BmwMcp.Relay` | Deep OBD adapter emulator, K-line driver, simulated E39 UART (shared with the phone app) |
 | `src/BmwMcp.RelayHost` | `bmw-relay.exe` for PCs |
-| `src/BmwMcp.RelayApp` | Android relay app (.NET for Android, own FT232R USB driver) |
+| `src/BmwMcp.RelayApp` | Android relay app (.NET for Android, own USB serial drivers) |
 | `src/EdiabasLib` | builds EdiabasLib from `vendor/` for .NET 10 |
 | `docs/deepobd-protocol.md` | the Deep OBD adapter protocol, worked out from EdiabasLib's source |
 

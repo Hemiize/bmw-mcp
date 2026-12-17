@@ -17,6 +17,8 @@ public sealed class RelayServer(KLine line, IPEndPoint endpoint, AdapterOptions?
     public async Task RunAsync(CancellationToken ct)
     {
         var listener = new TcpListener(endpoint);
+        // A quick stop/start must not fail with "address in use" while old connections linger in TIME_WAIT.
+        listener.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
         listener.Start();
         options?.Log?.Invoke($"Deep OBD relay listening on {endpoint}, line {line.Uart.Name}");
         CancellationTokenSource? current = null;
@@ -27,6 +29,15 @@ public sealed class RelayServer(KLine line, IPEndPoint endpoint, AdapterOptions?
             {
                 var client = await listener.AcceptTcpClientAsync(ct);
                 client.NoDelay = true;
+                // Notice a PC that vanished (sleep, left the Wi-Fi) within ~20 s instead of never.
+                try
+                {
+                    client.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
+                    client.Client.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveTime, 10);
+                    client.Client.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveInterval, 3);
+                    client.Client.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveRetryCount, 3);
+                }
+                catch (SocketException) { }
                 if (current is not null)
                 {
                     current.Cancel();
@@ -54,6 +65,8 @@ public sealed class RelayServer(KLine line, IPEndPoint endpoint, AdapterOptions?
         {
             current?.Cancel();
             listener.Stop();
+            // Let the session finish its current K-line step before the caller closes the cable.
+            try { if (running is not null) await running.WaitAsync(TimeSpan.FromSeconds(3)); } catch { }
         }
     }
 }

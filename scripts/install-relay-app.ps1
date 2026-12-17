@@ -12,5 +12,7 @@ $serial = $args | Select-Object -First 1
 $target = if ($serial) { @('-s', $serial) } else { @() }
 & $adb @target install -r $apk
 if ($LASTEXITCODE) { throw 'adb install failed' }
-& $adb @target shell monkey -p com.bmwmcp.relay -c android.intent.category.LAUNCHER 1 | Out-Null
+# monkey prints its arguments on stderr, which Windows PowerShell would turn into a terminating error here.
+$ErrorActionPreference = 'Continue'
+& $adb @target shell monkey -p com.bmwmcp.relay -c android.intent.category.LAUNCHER 1 2>&1 | Out-Null
 Write-Host 'Installed and started BMW Relay. Log: adb logcat -s BmwRelay' -ForegroundColor Green

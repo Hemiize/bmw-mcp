@@ -10,7 +10,10 @@
     "comPort": "DEEPOBDWIFI:192.168.2.50:35000",
     // EdiabasLib traces (api.log / ifh.log). Leave out to disable.
     "tracePath": "data\\traces",
-    "properties": {}
+    "properties": {},
+    // Optional: group file -> variant to use when the group file finds no variant for a module that answers.
+    // Only for variants confirmed on your car, e.g. { "D_0012": "MS410DS3" }.
+    "variantFallback": {}
   },
 
   // Backups, CSV logs and the write audit log.

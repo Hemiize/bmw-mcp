@@ -47,6 +47,7 @@ public sealed class BmwConfig
         if (cfg.Ediabas.TracePath is { } tp && !Path.IsPathRooted(tp)) cfg.Ediabas.TracePath = Path.GetFullPath(Path.Combine(baseDir, tp));
         if (cfg.Car.Modules.Count == 0) cfg.Car.Modules = CarSettings.DefaultE39Modules();
         cfg.Car.Coding = new Dictionary<string, CodingSpec>(cfg.Car.Coding, StringComparer.OrdinalIgnoreCase);
+        cfg.Ediabas.VariantFallback = new Dictionary<string, string>(cfg.Ediabas.VariantFallback, StringComparer.OrdinalIgnoreCase);
         return cfg;
     }
 }
@@ -60,6 +61,9 @@ public sealed class EdiabasSettings
     /// <summary>Optional EdiabasLib config properties (key → value), e.g. ObdAddRecTimeout, IfhTrace.</summary>
     public Dictionary<string, string> Properties { get; set; } = new();
     public string? TracePath { get; set; }
+    /// <summary>Group file → variant to use when the group file finds no variant for the module's ident
+    /// (e.g. "D_0012": "MS410DS3"). Only for variants confirmed on this car.</summary>
+    public Dictionary<string, string> VariantFallback { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
 public sealed class CarSettings

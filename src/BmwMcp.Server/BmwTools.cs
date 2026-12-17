@@ -1,4 +1,4 @@
-﻿using System.ComponentModel;
+using System.ComponentModel;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -63,7 +63,7 @@ public sealed class BmwTools(DiagService diag, ConfigInfo configInfo)
         foreach (var m in ResolveModules(module))
         {
             var r = await diag.ReadAsync(new JobRequest(m.Sgbd, diag.Config.Car.IdentJob), ct);
-            list.Add(new { module = m.Name, m.Sgbd, present = r.JobStatusOk, variant = r.Variant, ident = r.JobStatusOk ? FaultScanner.Flatten(r) : null, error = r.ErrorCode, errorText = r.Error });
+            list.Add(new { module = m.Name, m.Sgbd, present = r.JobStatusOk, variant = r.Variant, note = r.Note, ident = r.JobStatusOk ? FaultScanner.Flatten(r) : null, error = r.ErrorCode, errorText = r.Error });
         }
         return J(list);
     }

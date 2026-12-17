@@ -11,9 +11,11 @@ public static class RelayState
     public static volatile bool Simulated;
     public static volatile string? CableName;
     public static volatile string? Error;
+    /// <summary>The relay stopped because the cable was unplugged: start it again when the cable comes back.</summary>
+    public static volatile bool ResumeOnReplug;
     public static RelayServer? Server;
     public static KLine? Line;
-    public static FtdiUart? Uart;
+    public static UsbSerialUart? Uart;
     public static readonly List<string> Log = [];
 
     public static void AddLog(string line)

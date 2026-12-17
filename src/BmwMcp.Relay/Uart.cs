@@ -18,7 +18,7 @@ public interface IUart : IDisposable
     /// <summary>Break = TX held low (dominant). Used for fast init and 5-baud address bits.</summary>
     void SetBreak(bool on);
     void PurgeRx();
-    /// <summary>DTR. INPA-compatible K+DCAN cables expect it raised while the tester transmits on the K-line (like EdiabasLib's direct FTDI mode).</summary>
+    /// <summary>DTR. Held at the level EdiabasLib uses with a K+DCAN cable: low for DS2, high for KWP2000 / BMW-FAST (see KLine.Configure).</summary>
     void SetDtr(bool on);
     /// <summary>DSR line if the cable wires it to OBD pin 16 (battery present), else null.</summary>
     bool? Dsr { get; }

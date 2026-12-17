@@ -52,6 +52,7 @@ public sealed class SimE39Uart : IUart
 
     public void Write(ReadOnlySpan<byte> data)
     {
+        if (_baud == 9600 && _parity == UartParity.Even) { Ds2BytesSent += data.Length; if (Dtr) Ds2BytesWithDtr += data.Length; }
         var copy = data.ToArray();
         lock (_lock)
         {
@@ -148,8 +149,11 @@ public sealed class SimE39Uart : IUart
         }
     }
 
-    public long DtrRaises { get; private set; }
-    public void SetDtr(bool on) { if (on) DtrRaises++; }
+    public bool Dtr { get; private set; }
+    /// <summary>DS2 (9600 8E1) bytes the tester sent while DTR was high; EdiabasLib never does that with a K+DCAN cable.</summary>
+    public long Ds2BytesWithDtr { get; private set; }
+    public long Ds2BytesSent { get; private set; }
+    public void SetDtr(bool on) => Dtr = on;
 
     public void PurgeRx()
     {

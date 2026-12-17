@@ -30,6 +30,8 @@ public sealed class JobResult
     public string? Error { get; init; }
     /// <summary>Resolved SGBD variant, e.g. MS43DS0 for group D_0012.</summary>
     public string? Variant { get; init; }
+    /// <summary>Set when something unusual happened that the caller should see, e.g. a variant fallback.</summary>
+    public string? Note { get; init; }
     /// <summary>Result sets. Set 0 is the EDIABAS system set; job results start at set 1.</summary>
     public List<Dictionary<string, object?>> Sets { get; init; } = [];
     public long DurationMs { get; init; }

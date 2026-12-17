@@ -1,4 +1,4 @@
-﻿using System.Net.NetworkInformation;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using Android.App;
 using Android.Content;
@@ -41,7 +41,39 @@ public sealed class MainActivity : Activity
         else RegisterReceiver(_receiver, filter);
         if (OperatingSystem.IsAndroidVersionAtLeast(33) && CheckSelfPermission(Android.Manifest.Permission.PostNotifications) != Permission.Granted)
             RequestPermissions([Android.Manifest.Permission.PostNotifications], 1);
+        HandleAttach(Intent);
+    }
+
+    // Android opens the app with USB_DEVICE_ATTACHED when the cable is plugged in (singleTop: OnNewIntent if it is open).
+    protected override void OnNewIntent(Intent? intent)
+    {
+        base.OnNewIntent(intent);
+        HandleAttach(intent);
+    }
+
+    private void HandleAttach(Intent? intent)
+    {
+        if (intent?.Action != UsbManager.ActionUsbDeviceAttached) return;
+        if (RelayState.ResumeOnReplug && !RelayState.Running)
+        {
+            RelayState.AddLog("cable plugged in again, restarting the relay");
+            Toggle();
+        }
+        else if (!RelayState.Running) RelayState.Error = null;
+    }
+
+    protected override void OnResume()
+    {
+        base.OnResume();
+        _handler.RemoveCallbacksAndMessages(null);
         Tick();
+    }
+
+    protected override void OnPause()
+    {
+        // The screen is not visible: stop refreshing (the relay itself runs in the service).
+        _handler.RemoveCallbacksAndMessages(null);
+        base.OnPause();
     }
 
     protected override void OnDestroy()
@@ -61,12 +93,16 @@ public sealed class MainActivity : Activity
             return;
         }
         var usb = (UsbManager)GetSystemService(UsbService)!;
-        var device = usb.DeviceList?.Values.FirstOrDefault(d => d.VendorId == FtdiUart.VendorId && FtdiUart.ProductIds.Contains(d.ProductId));
-        if (device is null)
+        var found = UsbSerial.Find(usb);
+        if (found is null)
         {
-            RelayState.Error = "No FTDI K+DCAN cable found. Plug it in with a USB-OTG adapter.";
+            var other = usb.DeviceList?.Values.Select(UsbSerial.Describe).ToList();
+            RelayState.Error = other is { Count: > 0 }
+                ? $"No supported cable found. USB sees: {string.Join(", ", other)}. Supported chips: FTDI, CH340/CH341, CP210x, PL2303, CDC-ACM."
+                : "No USB device found. Plug the cable in with a USB-OTG adapter (and check the adapter works, e.g. with a USB stick).";
             return;
         }
+        var device = found.Value.Device;
         if (!usb.HasPermission(device))
         {
             // The USB service adds extras to this intent, so it must be mutable on Android 12+ (mutable is the default below).
@@ -105,6 +141,8 @@ public sealed class MainActivity : Activity
     {
         bool running = RelayState.Running;
         var error = RelayState.Error;
+        // Screen on while the relay runs and the app is open: Android 14+ only keeps Wi-Fi in low-latency mode with the screen on.
+        if (running) Window!.AddFlags(WindowManagerFlags.KeepScreenOn); else Window!.ClearFlags(WindowManagerFlags.KeepScreenOn);
         bool sim = running && RelayState.Simulated;
         SetDot(sim ? Warn : running ? Ok : error is not null ? Err : Muted);
         _statusText.Text = sim ? "Relay running · simulated car" : running ? "Relay running" : error is not null ? "Not running" : "Stopped";
@@ -113,10 +151,10 @@ public sealed class MainActivity : Activity
         _simButton.Visibility = running ? ViewStates.Gone : ViewStates.Visible;
 
         var ips = LocalIPv4();
-        var ip = ips.FirstOrDefault() ?? "no network";
-        _cable.Text = RelayState.CableName ?? (error ?? "not connected");
+        var ip = ips.FirstOrDefault() ?? "no Wi-Fi";
+        _cable.Text = RelayState.CableName ?? error ?? DetectedCable() ?? "not connected";
         _cable.SetTextColor(error is not null && !running ? Err : Text);
-        _relay.Text = running ? $"{string.Join(", ", ips)} : {RelayState.Port}" : "-";
+        _relay.Text = running ? (ips.Count > 0 ? $"{string.Join(", ", ips)} : {RelayState.Port}" : "no Wi-Fi: connect the phone to the PC's network") : "-";
         _client.Text = RelayState.Server?.CurrentClient ?? (running ? "waiting for bmw-mcp" : "-");
         _comPort.Text = $"DEEPOBDWIFI:{ip}:{RelayState.Port}";
 
@@ -131,20 +169,38 @@ public sealed class MainActivity : Activity
         _log.Text = string.Join("\n", RelayState.RecentLog(8));
     }
 
+    private string? _lastDetected;
+    private long _lastDetectAt;
+
+    /// <summary>When stopped: which cable is plugged in (checked at most once a second).</summary>
+    private string? DetectedCable()
+    {
+        if (System.Environment.TickCount64 - _lastDetectAt < 1000) return _lastDetected;
+        _lastDetectAt = System.Environment.TickCount64;
+        var usb = (UsbManager)GetSystemService(UsbService)!;
+        _lastDetected = UsbSerial.Find(usb) is { } f ? $"{UsbSerial.Describe(f.Device)} plugged in, ready" : null;
+        return _lastDetected;
+    }
+
+    /// <summary>IPv4 addresses the PC can reach: Wi-Fi first, then hotspot/Ethernet. VPN tunnels and mobile data are left out,
+    /// because a PC on the home network cannot reach the relay through them.</summary>
     private static List<string> LocalIPv4()
     {
-        var list = new List<string>();
+        var list = new List<(int Rank, string Ip)>();
         try
         {
             foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
             {
                 if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+                var name = ni.Name.ToLowerInvariant();
+                int rank = name.StartsWith("wlan") ? 0 : name.StartsWith("ap") || name.StartsWith("swlan") ? 1 : name.StartsWith("eth") ? 2 : -1;
+                if (rank < 0) continue; // tun (VPN), rmnet/ccmni (mobile data), dummy, v4-...
                 foreach (var a in ni.GetIPProperties().UnicastAddresses)
-                    if (a.Address.AddressFamily == AddressFamily.InterNetwork) list.Add(a.Address.ToString());
+                    if (a.Address.AddressFamily == AddressFamily.InterNetwork) list.Add((rank, a.Address.ToString()));
             }
         }
         catch (NetworkInformationException) { }
-        return list;
+        return list.OrderBy(x => x.Rank).Select(x => x.Ip).Distinct().ToList();
     }
 
     // ------------------------------------------------------------ UI

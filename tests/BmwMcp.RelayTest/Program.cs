@@ -1,4 +1,4 @@
-﻿using System.Net;
+using System.Net;
 using System.Net.Sockets;
 using BmwMcp.Relay;
 using BmwMcp.Relay.Sim;
@@ -181,8 +181,48 @@ Check(FtdiProtocol.BaudDivisor(10400) == (0x4120, 0), $"10400 baud divisor 0x412
 Check(FtdiProtocol.BaudDivisor(115200) == (0x001A, 0), $"115200 baud divisor 0x001A (got 0x{FtdiProtocol.BaudDivisor(115200).Value:X4})");
 Check(Math.Abs(FtdiProtocol.ActualBaud(10400) - 10400) / 10400 < 0.005, $"10400 baud error < 0.5% (actual {FtdiProtocol.ActualBaud(10400):0.0})");
 Check(FtdiProtocol.DataValue(UartParity.Even) == 0x0208 && FtdiProtocol.DataValue(UartParity.None, true) == 0x4008, "8E1 = 0x0208, 8N1+break = 0x4008");
-Check(sim.DtrRaises > 0, $"DTR raised for K-line transmissions ({sim.DtrRaises} times)");
+Check(sim.Ds2BytesSent > 0 && sim.Ds2BytesWithDtr == 0, $"DTR low for every DS2 byte, as EdiabasLib drives a K+DCAN cable ({sim.Ds2BytesSent} DS2 bytes, {sim.Ds2BytesWithDtr} with DTR high)");
+
+Console.WriteLine("== Echo alignment (stale bytes, reply in the same USB packet)");
+{
+    // A late byte from an earlier reply sits in front of the echo; the ECU reply follows in the same packet.
+    var fake = new ScriptedUart();
+    var kl = new KLine(fake);
+    byte[] req = [0x12, 0x04, 0x00, 0x16];
+    fake.OnWrite = sent => fake.Feed([0x55, .. sent, 0x12, 0x05, 0xA0, 0x01, 0xB6]);
+    kl.Send(req, 0, false);
+    var got = new byte[16];
+    int n = kl.Read(got, 50);
+    Check(n == 5 && Hex(got.AsSpan(0, n).ToArray()) == "1205A001B6", $"reply after echo kept, stale byte dropped (got {Hex(got.AsSpan(0, n).ToArray())})");
+    Check(kl.StaleBytes == 1 && kl.EchoErrors == 0, $"stale byte counted ({kl.StaleBytes}), no echo error ({kl.EchoErrors})");
+    // No echo at all: old behaviour (drop as many bytes as were sent, count an echo error).
+    fake.OnWrite = _ => { };
+    kl.Send(req, 0, false);
+    Check(kl.EchoErrors == 1, "missing echo counted as echo error");
+}
 
 cts.Cancel();try { await serverTask; } catch { }
 Console.WriteLine($"\n{passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;
+
+sealed class ScriptedUart : IUart
+{
+    private readonly System.Collections.Concurrent.BlockingCollection<byte> _rx = new();
+    public Action<byte[]>? OnWrite;
+    public void Feed(byte[] b) { foreach (var x in b) _rx.Add(x); }
+    public string Name => "scripted";
+    public bool? Dsr => null;
+    public void SetParameters(int baud, UartParity parity) { }
+    public void Write(ReadOnlySpan<byte> data) => OnWrite?.Invoke(data.ToArray());
+    public int Read(Span<byte> buffer, int timeoutMs)
+    {
+        if (!_rx.TryTake(out var first, timeoutMs)) return 0;
+        buffer[0] = first; int n = 1;
+        while (n < buffer.Length && _rx.TryTake(out var b)) buffer[n++] = b;
+        return n;
+    }
+    public void SetBreak(bool on) { }
+    public void PurgeRx() { }
+    public void SetDtr(bool on) { }
+    public void Dispose() { }
+}
