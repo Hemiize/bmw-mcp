@@ -20,3 +20,6 @@ bin/
 obj/
 *.user
 .vs/
+
+# Your own config (copy bmw-mcp.example.json)
+bmw-mcp.json

@@ -1,161 +1,194 @@
-# bmw-mcp
+<p align="center">
+  <img src="assets/banner.svg" alt="bmw-mcp: diagnose and code an older BMW from Claude, behind a safety gate for every write" width="100%">
+</p>
 
-An MCP server that lets Claude Code diagnose and (carefully) code an older BMW E-series car, first target an early E39.
-It runs BMW's own SGBD files (.prg/.grp) through [EdiabasLib](https://github.com/uholeschak/ediabaslib) and talks to
-the car through a K+DCAN cable, either on this PC or plugged into an Android phone that acts as a Wi-Fi relay.
+<p align="center">
+  <img src="https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white" alt=".NET 10">
+  <img src="https://img.shields.io/badge/MCP-38%20tools-4fb3ff" alt="38 MCP tools">
+  <img src="https://img.shields.io/badge/cars-E39%20%C2%B7%20E36%20%C2%B7%20E46-1c3b5e" alt="E39, E36, E46">
+  <img src="https://img.shields.io/badge/real%20car-not%20tested%20yet-e2352f" alt="Not tested on a real car yet">
+  <img src="https://img.shields.io/badge/license-GPL--3.0-6d8299" alt="GPL-3.0">
+</p>
 
+<p align="center">
+  <a href="#how-it-connects">How it connects</a> ·
+  <a href="#status">Status</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#safety-model">Safety model</a> ·
+  <a href="#coding">Coding</a> ·
+  <a href="#mcp-tools">Tools</a>
+</p>
+
+---
+
+**bmw-mcp** is an MCP server that lets Claude Code read fault memories, log live data, run tests and code modules on an older BMW E-series car, the way EDIABAS, INPA and NCS Expert do. It runs BMW's own SGBD files through [EdiabasLib](https://github.com/uholeschak/ediabaslib), and every write goes through a safety gate: approval, link check, battery voltage, backup, verify.
+
+The first target is an early E39 with the round 20-pin socket in the engine bay.
+
+> [!CAUTION]
+> **Not tested on a real car yet.** Everything below has been tested against a simulated E39 and with the Android relay over Wi-Fi, not with a car. Writing to control modules can leave a car undrivable. Start read-only, and use it at your own risk.
+
+## How it connects
+
+```mermaid
+flowchart LR
+    car["E39<br/>20-pin socket"] -->|20-pin → OBD adapter| cable["K+DCAN cable<br/>(FTDI)"]
+    cable -->|USB-OTG| phone["Android phone<br/>relay app"]
+    cable -.->|or USB| pc
+    phone -->|"Wi-Fi · TCP 35000<br/>Deep OBD protocol"| pc["Windows PC<br/>bmw-mcp.exe<br/>EdiabasLib · safety gate · backups"]
+    pc <-->|stdio MCP| claude["Claude Code"]
 ```
-E39 (20-pin socket) ── 20-pin→OBD adapter ── K+DCAN cable (FTDI)
-      │ USB-OTG
-OnePlus 8T: relay app (Deep OBD adapter emulator, BmwMcp.Relay)   ── Wi-Fi, TCP 35000 ──┐
-                                                                                        │
-Windows PC: bmw-mcp.exe (MCP server, EdiabasLib, safety gate, backups) ◄── DEEPOBDWIFI ─┘
-      │ stdio (MCP)
-Claude Code
-```
 
-The phone does every timing-critical K-line step locally (echo removal, fast init, 5-baud init and the W4 key-byte
-reply). Only whole telegrams cross Wi-Fi, so Wi-Fi delay cannot break the K-line timing.
+The phone does every timing-critical K-line step itself: echo removal, fast init, 5-baud init and the W4 key-byte reply. Only whole telegrams cross Wi-Fi, so Wi-Fi delay cannot break the K-line timing. You can also plug the cable straight into the PC.
 
 ## Status
 
 | Part | State |
-|---|---|
-| MCP server: identify, fault memory, fault scan, live logging, generic jobs, actuator tests, resets | done, tested against the simulated E39 |
-| Safety gate: confirmed/automatic modes, link check, voltage check, backup, verify, audit log | done, tested |
-| Deep OBD adapter emulator (relay core) + PC host `bmw-relay` | done, tested end-to-end with EdiabasLib's own client |
-| Android relay app (OnePlus 8T, USB-OTG): own FT232R driver, foreground service, status screen | tested on the OnePlus 8T (Android 14) in simulated-car mode over Wi-Fi: 100/100 DS2 telegrams, median 62 ms; **not yet with the real cable** |
-| Job finder: offline index of every SGBD job, English/German search | done; tested on the mock and on the 32 generic .prg files (1,266 jobs in 0.24 s) |
-| Car profile (modules, versions, VIN, mileage; detects swapped modules) and health check | done, tested on the mock; the real car's jobs are set up per car with the setup tools |
-| Coding at block level: read/decode, set feature by name, byte-exact verify with auto-rollback, compare, learn from diff, clone to swapped module | done, tested on the mock incl. rollback after a glitched write |
-| NCS data layer (factory coding from the vehicle order, NCS option names) | **not started** – needs the NCS Expert E39 data files |
-| Multi-step flashing (WinKFP-style) | **not started** – single Flash-class jobs go through the gate only |
-| Real car | **not tested yet** – needs the E39 SGBD files and the first read-only session |
+| :--- | :--- |
+| MCP server: identify, fault memory, fault scan, live logging, generic jobs, actuator tests, resets | ✅ done, tested against the simulated E39 |
+| Safety gate: confirmed/automatic modes, link check, voltage check, backup, verify, audit log | ✅ done, tested |
+| Deep OBD adapter emulator (relay core) + PC host `bmw-relay` | ✅ done, tested end to end with EdiabasLib's own client |
+| Android relay app: own FT232R USB driver, foreground service, status screen | 🟡 tested on a OnePlus 8T in simulated-car mode over Wi-Fi (100/100 DS2 telegrams, median 62 ms); **not yet with the real cable** |
+| Job finder: offline index of every SGBD job, English/German search | ✅ done (1,266 jobs of 32 generic .prg files in 0.24 s) |
+| Car profile (modules, versions, VIN, mileage, swapped modules) and health check | ✅ done on the mock; the real car is set up once with the setup tools |
+| Coding at block level: decode, set feature by name, byte-exact verify with auto-rollback, compare, learn from diff, clone | ✅ done on the mock, incl. rollback after a glitched write |
+| NCS data layer (factory coding from the vehicle order, NCS option names) | ⬜ not started, needs the NCS Expert E39 data |
+| Multi-step flashing (WinKFP-style) | ⬜ not started; single Flash-class jobs only, through the gate |
+| Real car | ⬜ **not tested yet** |
 
-## What you need to supply
+## What you need
 
-BMW's software and data are proprietary and are not part of this repository.
+BMW's software and data are proprietary and are **not** part of this repository.
 
-- **E39 SGBD files** (.prg and the group files .grp, e.g. `D_0012.grp`) in `C:\EDIABAS\Ecu`. The base Standard
-  Tools install on this PC has 32 generic .prg files but no E39 group files yet.
-- **NCS Expert chassis data** for E39 in `C:\NCSEXPER\DATEN\E39` (for the coding engine, later).
+- **SGBD files** for your car (.prg and the group files .grp, e.g. `D_0012.grp`) from BMW Standard Tools, in `C:\EDIABAS\Ecu`.
+- **NCS Expert chassis data** (e.g. `C:\NCSEXPER\DATEN\E39`), later, for the coding engine.
+- A **K+DCAN cable** (FTDI) and, for an early E39, a 20-pin → OBD adapter with OBD pin 8 wired.
+- Windows with the **.NET 10 SDK**. The phone relay needs an Android phone with USB-OTG (Android 8+).
 
 Nothing in `vendor/`, `bmw-data/` or the BMW folders is committed (see `.gitignore`).
 
-## Build and test
-
-The .NET 10 SDK lives in the user folder, so use the wrapper script:
+## Quick start
 
 ```powershell
-.\scripts\fetch-ediabaslib.ps1      # sparse clone of EdiabasLib into vendor\ (GPL-3.0)
-.\scripts\setup-android.ps1         # JDK 21 + Android SDK into C:\Claude\tools\android (for the phone app)
-.\scripts\dotnet.ps1 workload install android
-.\scripts\publish.ps1               # builds dist\server, dist\relay, dist\relay-app, runs both test suites
-.\scripts\install-relay-app.ps1     # adb install on the phone (USB or Wireless debugging)
+git clone https://github.com/Hemiize/bmw-mcp.git
+cd bmw-mcp
+.\scripts\fetch-ediabaslib.ps1             # sparse clone of EdiabasLib into vendor\ (GPL-3.0)
+Copy-Item bmw-mcp.example.json bmw-mcp.json
+.\scripts\publish.ps1                      # builds dist\server and dist\relay, runs both test suites
 ```
 
-- `tests/BmwMcp.SelfTest` – safety pipeline, job finder, profile, health check and coding against the simulated E39,
-  and a full MCP session over stdio (89 checks).
-- `tests/BmwMcp.RelayTest` – adapter protocol test vectors, DS2, KWP2000 with fast init and response-pending,
-  5-baud init with local W4 reply, EdiabasLib's DEEPOBDWIFI client through the relay, and the FT232R register
-  encodings used by the phone's USB driver (32 checks).
+`scripts\dotnet.ps1` runs a per-user .NET SDK from `%LOCALAPPDATA%\Microsoft\dotnet`; with a normal machine-wide SDK, plain `dotnet` works too.
 
-## Running
+Register it with Claude Code:
 
-Simulated car, no hardware: set `"backend": "mock"` in `bmw-mcp.json` (the default).
-
-Real car through the phone relay: set `"backend": "ediabas"` and `"comPort": "DEEPOBDWIFI:<phone-ip>:35000"`.
-Cable on this PC instead: `"comPort": "COM4"` (set the FTDI latency timer to 1 ms).
-
-Register with Claude Code:
-
-```bash
-claude mcp add bmw --scope user -- C:\Claude\bmw-mcp\dist\server\bmw-mcp.exe --config C:\Claude\bmw-mcp\bmw-mcp.json
+```powershell
+claude mcp add bmw --scope user -- C:\path\to\bmw-mcp\dist\server\bmw-mcp.exe --config C:\path\to\bmw-mcp\bmw-mcp.json
 ```
+
+The default backend is `"mock"`: a simulated E39 that needs no car and no BMW files. Try every tool on it first.
+
+<details>
+<summary><b>Real car settings</b></summary>
+
+- Through the phone relay: `"backend": "ediabas"` and `"comPort": "DEEPOBDWIFI:<phone-ip>:35000"`.
+- Cable on this PC: `"comPort": "COM4"` (set the FTDI latency timer to 1 ms).
+- `vaultCarNote`: a Markdown file (an Obsidian note works well) where confirmed fixes are kept. `bmw_fault_scan` reads it, `bmw_note_fix` appends to it.
 
 PC relay host for bench tests: `dist\relay\bmw-relay.exe --sim` (simulated E39) or `--com COM4 --bind 0.0.0.0`.
-The relay has **no authentication**: anyone on the same network can send commands to the car while it runs.
 
-## Setting up a real car (once, after the E39 SGBD files are in place)
+</details>
 
-Real job names differ per module variant, so nothing is guessed: each car is set up once with the setup tools, and
-the result is stored in `data/car-settings.json` (laid over `bmw-mcp.json`).
+<details>
+<summary><b>Android relay app</b></summary>
 
-1. `bmw_profile_read` – which modules answer, their variants and versions. Saved; later reads report swapped modules.
-2. `bmw_find_job` – search the jobs of a module by meaning, offline (`"battery voltage"`, module `DME`).
-3. `bmw_set_value_source` – battery voltage and engine speed for the safety gate (an ECU job, never the cable's
-   pin 16). Test-read and checked for plausibility. Until this is done, writes that need a voltage check are blocked.
-4. `bmw_health_suggest` → test with `bmw_run_job` → `bmw_health_add` – the values `bmw_health_check` rates.
-5. `bmw_profile_add` – VIN, options, mileage.
-6. `bmw_coding_setup` – each codable module's coding read/write jobs.
+```powershell
+.\scripts\setup-android.ps1                # JDK 21 + Android SDK, checksums verified
+.\scripts\dotnet.ps1 workload install android
+.\scripts\publish.ps1                      # now also builds dist\relay-app\bmw-relay.apk
+.\scripts\install-relay-app.ps1            # adb install (USB or Wireless debugging)
+```
+
+The toolchain goes to `C:\Claude\tools\android` by default; set `BMW_ANDROID_ROOT` to put it elsewhere.
+
+1. Plug the K+DCAN cable into the phone with a USB-OTG adapter and allow **BMW Relay** to open it.
+2. Tap **Start relay**. The screen shows the cable, the phone's address and the exact `comPort` string (long-press to copy), the connected PC and telegram/echo/overrun counters.
+3. **Test with simulated car** runs the relay against the built-in E39 without a cable: `tests\BmwMcp.RelayTest --remote <phone-ip>:35000` from the PC.
+4. The relay keeps running with the screen off. Stop it when you are done.
+
+The cable takes the phone's only USB-C port, so use Wireless debugging for `adb logcat -s BmwRelay`.
+
+</details>
+
+> [!WARNING]
+> The relay has **no authentication**: anyone on the same network can send commands to the car while it runs. Use it on a network you trust, and stop it after the session.
+
+## Setting up a car
+
+Real job names differ per module variant, so nothing is guessed. Each car is set up once, and the result is stored in `data/car-settings.json` (laid over `bmw-mcp.json`):
+
+1. `bmw_profile_read`: which modules answer, their variants and versions. Later reads report swapped modules.
+2. `bmw_find_job`: search a module's jobs by meaning, offline (`"battery voltage"`, module `DME`).
+3. `bmw_set_value_source`: battery voltage and engine speed for the safety gate, from an ECU job (never the cable's pin 16). Until this is done, writes that need a voltage check are blocked.
+4. `bmw_health_suggest` → test with `bmw_run_job` → `bmw_health_add`: the values `bmw_health_check` rates.
+5. `bmw_profile_add`: VIN, options, mileage.
+6. `bmw_coding_setup`: each codable module's coding read/write jobs.
+
+**First session on a car:** copy the SGBD files, switch `backend` to `ediabas`, ignition on, then `bmw_status` and `bmw_identify`. If modules are missing, try the cable's 7/8 switch both ways. Then set the car up as above, and only then run `bmw_health_check` and `bmw_fault_scan`.
+
+## Safety model
+
+Every job is classified by name: `STATUS_*`, `*_LESEN`, `IDENT` … are reads; `FS_LOESCHEN`, `STEUERN_*`, `*ADAPTION*`, `C_*_AUFTRAG`, `*_SCHREIBEN`, `FLASH_*` … are writes. **Anything not recognised counts as a write.**
+
+```mermaid
+flowchart LR
+    A[Approval] --> B[Link check] --> C[Voltage check] --> D[Backup] --> E[Write] --> F[Verify]
+    A & B & C & D -.->|fails| X([stopped, nothing written])
+```
+
+1. **Approval.** Confirmed mode (default): you approve every write. With MCP elicitation, Claude Code asks you directly; without it, the tool returns a one-time token you approve in chat. Automatic mode: you approve switching to it, for at most 60 minutes. **Flashing always asks.**
+2. **Link check.** A fresh probe of the target module, and no communication errors in its last 10 jobs (30 for flashing).
+3. **Voltage check**, read from an ECU job: coding 12.5 V, flashing 13.2 V with the engine off, resets 12.0 V, actuators 11.5 V.
+4. **Backup.** IDENT plus the data the write changes is saved to `data/backups` and read back from disk. No backup, no write.
+5. **Write**, logged to `data/logs/audit.jsonl`.
+6. **Verify.** Read back and diff against the backup, re-read the fault memory, or check the module still answers.
 
 ## Coding
 
-- `bmw_coding_read` saves a snapshot (the first one per module is the **baseline**) and decodes known features.
-- `bmw_coding_set module feature value` shows the exact bits that change, then goes through the safety gate. After
-  the write, the coding is read back and must match **byte for byte**; otherwise the original coding is written back
-  automatically.
+- `bmw_coding_read` saves a snapshot; the first one per module is the **baseline**.
+- `bmw_coding_set module feature value` shows the exact bits that change, then goes through the gate. Afterwards the coding is read back and must match **byte for byte**; otherwise the original coding is written back automatically.
 - `bmw_coding_compare` diffs snapshots bit by bit and names the features involved.
-- Features come from a catalogue: `bmw_coding_write_bits` (experiment) + `bmw_coding_learn` (name the bits that
-  changed between two snapshots) + `bmw_coding_verify_feature` (confirmed on the car). The NCS data layer will fill it
-  from BMW's own option names later.
-- `bmw_coding_clone` recodes a replaced module with the old one's coding, only when variant, coding index and length
-  match.
-## The phone relay app
+- New features are learned: `bmw_coding_write_bits` (experiment) → `bmw_coding_learn` (name the bits that changed) → `bmw_coding_verify_feature` (confirmed on the car).
+- `bmw_coding_clone` recodes a replaced module with the old one's coding, only when variant, coding index and length match.
 
-1. Install `dist\relay-app\bmw-relay.apk` (`scripts\install-relay-app.ps1`, or copy it to the phone and open it).
-2. Plug the K+DCAN cable into the phone with a USB-OTG adapter. Android asks to open BMW Relay for the cable: allow it.
-3. Tap **Start relay**. The screen shows the cable, the phone's address and the exact `comPort` string for
-   `bmw-mcp.json` (long-press to copy), the connected PC, and telegram/echo/overrun counters.
-4. **Test with simulated car** runs the same relay against the built-in simulated E39 without a cable, to check the
-   Wi-Fi path: `tests\BmwMcp.RelayTest --remote <phone-ip>:35000` from the PC.
-5. The relay keeps running with the screen off (foreground service with wake and Wi-Fi locks). Stop it when done.
-
-The cable uses the phone's only USB-C port, so use Android's Wireless debugging for `adb logcat -s BmwRelay`.
-## Safety model
-
-Every job is classified by name (`STATUS_*`, `*_LESEN`, `IDENT` … are reads; `FS_LOESCHEN`, `STEUERN_*`, `*ADAPTION*`,
-`C_*_AUFTRAG`, `*_SCHREIBEN`, `FLASH_*` … are writes). **Anything not recognised counts as a write.**
-
-A write goes through these steps, and any failing step stops it:
-
-1. **Approval.** Confirmed mode (default): the user approves every write. With MCP elicitation, Claude Code shows the
-   question to the user directly; without it, the tool returns a one-time token the user has to approve in chat.
-   Automatic mode: the user approves switching to it, for at most 60 minutes. **Flashing always asks.**
-2. **Link check.** A fresh probe of the target module, and no communication errors in its last 10 jobs (30 for flashing).
-3. **Voltage check**, read from an ECU job: coding 12.5 V, flashing 13.2 V with the engine off (0 rpm), resets 12.0 V,
-   actuators 11.5 V. Until `car.batteryVoltage` is configured, these writes are blocked.
-4. **Backup.** IDENT plus the data the write changes (fault memory, or the matching `*_LESEN` job) is saved to
-   `data/backups` and read back from disk. No backup, no write. Unknown writes need an explicit `backup_job`.
-5. **Write**, logged to `data/logs/audit.jsonl`.
-6. **Verify.** Read back and diff against the backup, or re-read the fault memory, or check the module still answers.
+**Fault loop:** `bmw_fault_scan` → Claude explains likely causes, using fixes already confirmed in your notes → `bmw_clear_faults` with `recheckSeconds` → see which faults come back → `bmw_note_fix` once a fix is confirmed.
 
 ## MCP tools
 
-`bmw_status`, `bmw_list_modules`, `bmw_identify`, `bmw_read_faults`, `bmw_fault_scan`, `bmw_list_jobs`,
-`bmw_job_info`, `bmw_live_log`, `bmw_run_job`, `bmw_clear_faults` (with recheck), `bmw_actuator_test`,
-`bmw_service_reset`, `bmw_confirm`, `bmw_request_automatic_mode`, `bmw_set_confirmed_mode`, `bmw_list_backups`,
-`bmw_show_backup`, `bmw_restore_backup`, `bmw_note_fix`,
-`bmw_find_job`, `bmw_index_jobs`, `bmw_profile_read`, `bmw_profile_add`, `bmw_health_check`, `bmw_health_suggest`,
-`bmw_health_add`, `bmw_health_remove`, `bmw_set_value_source`, `bmw_coding_setup`, `bmw_coding_read`, `bmw_coding_features`,
-`bmw_coding_set`, `bmw_coding_write_bits`, `bmw_coding_compare`, `bmw_coding_snapshots`, `bmw_coding_learn`,
-`bmw_coding_verify_feature`, `bmw_coding_clone` (38 in total).
+<details>
+<summary><b>All 38 tools</b></summary>
 
-Fault loop: `bmw_fault_scan` → Claude explains causes, using confirmed fixes from the vault car note →
-`bmw_clear_faults` with `recheckSeconds` → see which faults come back → `bmw_note_fix` once a fix is confirmed.
+| Group | Tools |
+| :--- | :--- |
+| Status and modes | `bmw_status`, `bmw_confirm`, `bmw_request_automatic_mode`, `bmw_set_confirmed_mode` |
+| Diagnosis | `bmw_list_modules`, `bmw_identify`, `bmw_read_faults`, `bmw_fault_scan`, `bmw_clear_faults`, `bmw_live_log`, `bmw_note_fix` |
+| Jobs | `bmw_list_jobs`, `bmw_job_info`, `bmw_run_job`, `bmw_find_job`, `bmw_index_jobs`, `bmw_actuator_test`, `bmw_service_reset` |
+| Backups | `bmw_list_backups`, `bmw_show_backup`, `bmw_restore_backup` |
+| Car profile and health | `bmw_profile_read`, `bmw_profile_add`, `bmw_health_check`, `bmw_health_suggest`, `bmw_health_add`, `bmw_health_remove`, `bmw_set_value_source` |
+| Coding | `bmw_coding_setup`, `bmw_coding_read`, `bmw_coding_features`, `bmw_coding_set`, `bmw_coding_write_bits`, `bmw_coding_compare`, `bmw_coding_snapshots`, `bmw_coding_learn`, `bmw_coding_verify_feature`, `bmw_coding_clone` |
 
-## First real session (read-only)
+</details>
 
-1. Copy the E39 SGBD files to `C:\EDIABAS\Ecu`, switch `backend` to `ediabas`, ignition on.
-2. `bmw_status`, then `bmw_identify` (all modules): checks the module list in `bmw-mcp.json` against the real car.
-   Try the cable's 7/8 switch both ways if modules are missing.
-3. Set up the car as described under "Setting up a real car" (voltage and rpm sources first).
-4. `bmw_health_check` and `bmw_fault_scan`.
+## Tests
+
+- `tests/BmwMcp.SelfTest`: safety pipeline, job finder, profile, health check and coding against the simulated E39, and a full MCP session over stdio (89 checks).
+- `tests/BmwMcp.RelayTest`: adapter protocol test vectors, DS2, KWP2000 with fast init and response-pending, 5-baud init with the local W4 reply, EdiabasLib's DEEPOBDWIFI client through the relay, and the FT232R register encodings of the phone's USB driver (32 checks).
+
+`scripts\publish.ps1` runs both.
 
 ## Layout
 
 | Path | What |
-|---|---|
+| :--- | :--- |
 | `src/BmwMcp.Core` | job classifier, safety gate, modes, backups, link monitor, fault scanner, live logger, mock E39 |
 | `src/BmwMcp.Ediabas` | EdiabasLib backend |
 | `src/BmwMcp.Server` | MCP server (`bmw-mcp.exe`, stdio) |
@@ -163,9 +196,8 @@ Fault loop: `bmw_fault_scan` → Claude explains causes, using confirmed fixes f
 | `src/BmwMcp.RelayHost` | `bmw-relay.exe` for PCs |
 | `src/BmwMcp.RelayApp` | Android relay app (.NET for Android, own FT232R USB driver) |
 | `src/EdiabasLib` | builds EdiabasLib from `vendor/` for .NET 10 |
-| `docs/deepobd-protocol.md` | the adapter protocol, from EdiabasLib's source |
+| `docs/deepobd-protocol.md` | the Deep OBD adapter protocol, worked out from EdiabasLib's source |
 
-## Licences
+## License
 
-EdiabasLib is GPL-3.0; this project builds on it and is meant for private use. BMW EDIABAS, NCS Expert, INPA and the
-SGBD/NCS data files are BMW's proprietary software and are not included.
+[GPL-3.0](LICENSE), because it builds on [EdiabasLib](https://github.com/uholeschak/ediabaslib) (GPL-3.0). BMW, EDIABAS, NCS Expert, INPA and the SGBD/NCS data files belong to BMW and are not included. Not affiliated with BMW.

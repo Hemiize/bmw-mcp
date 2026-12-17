@@ -18,7 +18,8 @@ if ($running) {
 if ($LASTEXITCODE) { throw 'relay publish failed' }
 
 # Android relay app (needs scripts\setup-android.ps1 and the .NET android workload)
-if (Test-Path 'C:\Claude\tools\android\sdk\platforms\android-36') {
+$androidRoot = if ($env:BMW_ANDROID_ROOT) { $env:BMW_ANDROID_ROOT } else { 'C:\Claude\tools\android' }
+if (Test-Path (Join-Path $androidRoot 'sdk\platforms\android-36')) {
     & $dn build (Join-Path $root 'src\BmwMcp.RelayApp\BmwMcp.RelayApp.csproj') -c Release --nologo -v q
     if ($LASTEXITCODE) { throw 'relay app build failed' }
     New-Item -ItemType Directory -Force (Join-Path $root 'dist\relay-app') | Out-Null

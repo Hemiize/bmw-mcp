@@ -1,10 +1,10 @@
-﻿# Installs the Android build toolchain for the relay app into C:\Claude\tools\android:
+# Installs the Android build toolchain for the relay app into C:\Claude\tools\android (or $env:BMW_ANDROID_ROOT):
 #   Microsoft OpenJDK 21, Android SDK cmdline-tools, platform-tools, build-tools 36.0.0, platform android-36.
 # Every download shows progress and is verified against the publisher's checksum.
 # Accepts the Android SDK licences (approved by the user on 2026-11-17).
 # The .NET "android" workload is installed separately (scripts\dotnet.ps1 workload install android).
 $ErrorActionPreference = 'Stop'
-$base = 'C:\Claude\tools\android'
+$base = if ($env:BMW_ANDROID_ROOT) { $env:BMW_ANDROID_ROOT } else { 'C:\Claude\tools\android' }
 $dl = Join-Path $base 'downloads'
 $jdkDir = Join-Path $base 'jdk-21'
 $sdkDir = Join-Path $base 'sdk'

@@ -15,12 +15,12 @@
 
   // Backups, CSV logs and the write audit log.
   "dataDir": "data",
-  // Confirmed fixes, read back by bmw_fault_scan and appended by bmw_note_fix.
-  "vaultCarNote": "C:\\Claude\\vault\\Projects\\bmw-mcp\\bmw-mcp E39 Fault Fixes.md",
+  // Markdown note with confirmed fixes (e.g. in an Obsidian vault), read back by bmw_fault_scan and appended by bmw_note_fix.
+  "vaultCarNote": "data\\car-fixes.md",
 
   "car": {
     "chassis": "E39",
-    "notes": "Early E39, round 20-pin engine-bay socket: 20-pin to OBD adapter, OBD pin 8 wired, cable 7/8 switch to be tested both ways.",
+    "notes": "Early E39 with the round 20-pin engine-bay socket: 20-pin to OBD adapter, OBD pin 8 wired.",
     // Fill these in after the first read-only session (bmw_list_jobs on D_0012 / DME).
     // Until then every write that needs a voltage check is blocked, and flashing is blocked.
     // Example shape: { "sgbd": "D_0012", "job": "STATUS_UBATT", "result": "STAT_UBATT_WERT", "scale": 1000 }

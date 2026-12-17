@@ -11,8 +11,11 @@
     <!-- OnePlus 8T is arm64; one ABI keeps the APK and the build small. -->
     <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
-    <AndroidSdkDirectory>C:\Claude\tools\android\sdk</AndroidSdkDirectory>
-    <JavaSdkDirectory>C:\Claude\tools\android\jdk-21</JavaSdkDirectory>
+    <!-- Toolchain from scripts\setup-android.ps1; set the BMW_ANDROID_ROOT environment variable to move it. -->
+    <BmwAndroidRoot>$(BMW_ANDROID_ROOT)</BmwAndroidRoot>
+    <BmwAndroidRoot Condition="'$(BmwAndroidRoot)' == ''">C:\Claude\tools\android</BmwAndroidRoot>
+    <AndroidSdkDirectory>$(BmwAndroidRoot)\sdk</AndroidSdkDirectory>
+    <JavaSdkDirectory>$(BmwAndroidRoot)\jdk-21</JavaSdkDirectory>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\BmwMcp.Relay\BmwMcp.Relay.csproj" />

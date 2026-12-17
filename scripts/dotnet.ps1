@@ -1,6 +1,11 @@
-# Runs the per-user .NET 10 SDK (the machine-wide dotnet only has runtimes).
-$env:DOTNET_ROOT = Join-Path $env:LOCALAPPDATA 'Microsoft\dotnet'
+# Runs the per-user .NET 10 SDK in %LOCALAPPDATA%\Microsoft\dotnet if there is one, else dotnet from PATH.
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 $env:DOTNET_NOLOGO = '1'
-& (Join-Path $env:DOTNET_ROOT 'dotnet.exe') @args
+$userRoot = Join-Path $env:LOCALAPPDATA 'Microsoft\dotnet'
+if (Test-Path (Join-Path $userRoot 'dotnet.exe')) {
+    $env:DOTNET_ROOT = $userRoot
+    & (Join-Path $userRoot 'dotnet.exe') @args
+} else {
+    & dotnet @args
+}
 exit $LASTEXITCODE

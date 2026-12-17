@@ -3,7 +3,8 @@
 #   adb pair <ip>:<pair-port>   then   adb connect <ip>:<port>
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$adb = 'C:\Claude\tools\android\sdk\platform-tools\adb.exe'
+$androidRoot = if ($env:BMW_ANDROID_ROOT) { $env:BMW_ANDROID_ROOT } else { 'C:\Claude\tools\android' }
+$adb = Join-Path $androidRoot 'sdk\platform-tools\adb.exe'
 $apk = Join-Path $root 'dist\relay-app\bmw-relay.apk'
 if (-not (Test-Path $apk)) { throw "Build first: scripts\publish.ps1 ($apk missing)" }
 & $adb devices -l
